@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>身份证复印件制作工具（本地版）</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#202124;background:#f5f6f8}
+*{box-sizing:border-box}body{margin:0;padding:22px}.wrap{max-width:760px;margin:auto;background:white;border:1px solid #e5e7eb;border-radius:16px;padding:22px;box-shadow:0 5px 24px #0000000b}
+h1{font-size:23px;margin:0 0 8px}.sub,.hint{color:#687078;font-size:13px;line-height:1.6}
+.uploads{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
+.upload{display:block;position:relative;overflow:hidden;border:1.5px dashed #aab2bd;border-radius:12px;padding:22px 12px;text-align:center;cursor:pointer;background:#fafbfc}
+.upload:hover{border-color:#2563eb;background:#f7faff}.upload strong{display:block;margin:8px 0}.upload small{color:#687078;word-break:break-all}
+.upload input[type=file]{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0}
+.controls{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px;border:1px solid #e5e7eb;border-radius:12px;margin-bottom:18px}
+.group{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.group b{font-size:14px;margin-right:4px}
+button,select{font:inherit;border:1px solid #cbd1d8;border-radius:9px;background:white;padding:10px 14px;cursor:pointer}
+button.active{background:#245edb;color:white;border-color:#245edb}button.primary{background:#245edb;color:white;border-color:#245edb;font-weight:600}
+.preview-head{display:flex;justify-content:space-between;align-items:center;margin:18px 0 10px}
+.paper-wrap{background:#e9edf2;padding:18px;border-radius:12px;overflow:auto}
+canvas{display:block;width:min(100%,430px);height:auto;margin:auto;background:white;box-shadow:0 2px 12px #0002}
+.actions{display:flex;gap:10px;margin-top:16px}.actions button{flex:1}
+#status{margin-top:12px;min-height:20px;color:#4b5563;font-size:13px}
+footer{border-top:1px solid #eee;margin-top:20px;padding-top:14px}
+@media(max-width:520px){body{padding:10px}.wrap{padding:15px}.uploads{gap:8px}.upload{padding:16px 7px}.controls{align-items:flex-start;flex-direction:column}.actions{flex-direction:column}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<h1>身份证复印件制作工具</h1>
+<div class="sub">上传本人身份证正反面照片，选择彩色或黑白，按身份证真实尺寸 85.6 × 54 mm 排版，生成适合打印的 A4 / A5 页面。</div>
+
+<section class="uploads">
+<label class="upload"><div style="font-size:28px">📷</div><strong>上传身份证正面</strong><small id="frontName">点击选择图片（JPG / PNG）</small><input id="frontFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<label class="upload"><div style="font-size:28px">📷</div><strong>上传身份证反面</strong><small id="backName">点击选择图片（JPG / PNG）</small><input id="backFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+</section>
+
+<section class="controls">
+<div class="group"><b>颜色</b><button type="button" id="colorBtn" class="active">彩色</button><button type="button" id="grayBtn">黑白</button></div>
+<div class="group"><b>纸张</b><select id="paper"><option value="a4">A4</option><option value="a5">A5</option></select></div>
+<label class="group"><input id="labels" type="checkbox" checked> 显示正面 / 反面标注</label>
+</section>
+
+<div class="preview-head"><strong>复印件预览</strong><span class="sub" id="previewStatus">等待上传照片</span></div>
+<div class="paper-wrap"><canvas id="canvas" width="1240" height="1754" aria-label="身份证复印件预览"></canvas></div>
+<div class="actions"><button type="button" class="primary" id="downloadBtn">下载 PNG 图片</button><button type="button" id="printBtn">打印</button></div>
+<div id="status" role="status">请先上传身份证正面和反面照片。</div>
+<footer class="hint">隐私提示：本工具为单文件本地网页，照片仅在当前浏览器中处理，不会主动上传到网络。请仅处理本人或经授权的证件；打印前请核对内容。证件按真实尺寸 1:1 排版，打印时务必选择“实际大小 / 100%”（不要选“适应页面”），并关闭页眉页脚，否则尺寸会缩小。</footer>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const canvas = $('canvas'), ctx = canvas.getContext('2d');
+
+  let front = null, back = null, mode = 'color'; // front / back 直接保存已加载完成的 Image 对象
+
+  // 纸张画布像素尺寸（150dpi）与对应的物理尺寸（mm）：A4 210×297，A5 148×210
+  function pageSize() {
+    return $('paper').value === 'a5'
+      ? { w: 874, h: 1240, mw: 148, mh: 210 }
+      : { w: 1240, h: 1754, mw: 210, mh: 297 };
+  }
+
+  function loadImage(file, side) {
+    if (!file) return;
+    const okType = /^image\/(jpeg|png|webp)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
+    if (!okType) {
+      $('status').textContent = '文件格式不支持，请选择 JPG、PNG 或 WebP 图片。';
+      return;
+    }
+    $('status').textContent = '正在读取图片...';
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      if (side === 'front') { front = img; $('frontName').textContent = '已选择：' + file.name; }
+      else { back = img; $('backName').textContent = '已选择：' + file.name; }
+      URL.revokeObjectURL(url);
+      draw();
+      $('status').textContent = (side === 'front' ? '正面' : '反面') + '已载入，预览已更新。';
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      $('status').textContent = '图片读取失败，请重新选择。';
+    };
+    img.src = url;
+  }
+
+  function drawPlaceholder(x, y, cw, ch, label) {
+    ctx.save();
+    ctx.setLineDash([14, 10]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#c3cad4';
+    ctx.strokeRect(x, y, cw, ch);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#9aa3ad';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `500 ${Math.round(cw * 0.042)}px -apple-system,"PingFang SC",sans-serif`;
+    ctx.fillText('待上传' + label, x + cw / 2, y + ch / 2);
+    ctx.restore();
+  }
+
+  // 整张照片等比缩放后居中放进卡片区域
+  function drawCard(img, x, y, cw, ch, label) {
+    if (!img) { drawPlaceholder(x, y, cw, ch, label); return; }
+    const ratio = Math.min(cw / img.width, ch / img.height);
+    const dw = img.width * ratio, dh = img.height * ratio;
+    ctx.save();
+    if (mode === 'gray') ctx.filter = 'grayscale(1)';
+    ctx.drawImage(img, x + (cw - dw) / 2, y + (ch - dh) / 2, dw, dh);
+    ctx.restore();
+  }
+
+  function draw() {
+    const { w: W, h: H, mw } = pageSize();
+    canvas.width = W;
+    canvas.height = H;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, W, H);
+
+    // 每毫米对应的像素数（A4/A5 均为 150dpi，约 5.905 px/mm）
+    const mm = W / mw;
+
+    // 二代身份证真实尺寸：85.6mm × 54mm，按 1:1 排版
+    const CARD_W_MM = 85.6, CARD_H_MM = 54;
+    const showLabels = $('labels').checked;
+    const cw = Math.round(CARD_W_MM * mm);
+    const ch = Math.round(CARD_H_MM * mm);
+    const labelFont = Math.round(3.4 * mm);
+    const labelGap = showLabels ? labelFont + Math.round(2 * mm) : 0;
+    const gap = Math.round(14 * mm); // 正反面之间的间距
+    const blockH = (ch + labelGap) * 2 + gap;
+    const top = Math.round((H - blockH) / 2);
+    const x = Math.round((W - cw) / 2);
+
+    const items = [
+      { img: front, label: '身份证正面' },
+      { img: back,  label: '身份证反面' }
+    ];
+    items.forEach((it, idx) => {
+      const y = top + idx * (ch + labelGap + gap) + labelGap;
+      drawCard(it.img, x, y, cw, ch, it.label);
+      if (showLabels) {
+        ctx.fillStyle = '#222';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = `600 ${labelFont}px -apple-system,"PingFang SC",sans-serif`;
+        ctx.fillText(it.label, x, y - labelFont - Math.round(1.4 * mm));
+      }
+    });
+
+    $('previewStatus').textContent = (front ? '正面 ✓' : '正面待上传') + ' · ' + (back ? '反面 ✓' : '反面待上传');
+  }
+
+  function setMode(next) {
+    mode = next;
+    $('colorBtn').classList.toggle('active', next === 'color');
+    $('grayBtn').classList.toggle('active', next === 'gray');
+    draw();
+  }
+
+  $('frontFile').addEventListener('change', e => { loadImage(e.target.files[0], 'front'); });
+  $('backFile').addEventListener('change', e => { loadImage(e.target.files[0], 'back'); });
+  $('colorBtn').addEventListener('click', () => setMode('color'));
+  $('grayBtn').addEventListener('click', () => setMode('gray'));
+  $('paper').addEventListener('change', draw);
+  $('labels').addEventListener('change', draw);
+
+  $('downloadBtn').addEventListener('click', () => {
+    if (!front && !back) { $('status').textContent = '请先上传至少一张照片。'; return; }
+    canvas.toBlob(blob => {
+      if (!blob) { $('status').textContent = '生成图片失败，请重试。'; return; }
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = `身份证复印件-${mode === 'gray' ? '黑白' : '彩色'}-${$('paper').value.toUpperCase()}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      $('status').textContent = 'PNG 图片已生成。';
+    }, 'image/png');
+  });
+
+  $('printBtn').addEventListener('click', () => {
+    if (!front && !back) { $('status').textContent = '请先上传至少一张照片。'; return; }
+    const win = window.open('', '_blank');
+    if (!win) { $('status').textContent = '弹出窗口被浏览器拦截，请允许此页面打开打印窗口。'; return; }
+    const data = canvas.toDataURL('image/png');
+    const size = $('paper').value === 'a4' ? 'A4' : 'A5';
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>身份证复印件</title><style>@page{size:${size} portrait;margin:0}html,body{margin:0;width:100%;height:100%}img{display:block;width:100%;height:100%;object-fit:contain}</style></head><body><img src="${data}"><script>window.onload=()=>window.print()<\/script></body></html>`);
+    win.document.close();
+  });
+
+  draw();
+})();
+</script>
+</body>
+</html>
