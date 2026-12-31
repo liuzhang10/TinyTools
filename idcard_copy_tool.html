@@ -11,6 +11,8 @@ h1{font-size:23px;margin:0 0 8px}.sub,.hint{color:#687078;font-size:13px;line-he
 .uploads{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
 .upload{display:block;position:relative;overflow:hidden;border:1.5px dashed #aab2bd;border-radius:12px;padding:22px 12px;text-align:center;cursor:pointer;background:#fafbfc}
 .upload:hover{border-color:#2563eb;background:#f7faff}.upload strong{display:block;margin:8px 0}.upload small{color:#687078;word-break:break-all}
+.upload .ico{display:block;width:34px;height:34px;margin:0 auto;color:#7b8794;transition:color .15s,transform .15s}.upload:hover .ico{color:#2563eb}
+.upload.done{border-style:solid;border-color:#9db8f0;background:#f6f9ff}.upload.done .ico{color:#245edb;transform:scale(1.04)}.upload.done small{color:#245edb}
 .upload input[type=file]{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0}
 .controls{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px;border:1px solid #e5e7eb;border-radius:12px;margin-bottom:18px}
 .group{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.group b{font-size:14px;margin-right:4px}
@@ -31,8 +33,8 @@ footer{border-top:1px solid #eee;margin-top:20px;padding-top:14px}
 <div class="sub">上传本人身份证正反面照片，选择彩色或黑白，按身份证真实尺寸 85.6 × 54 mm 排版，生成适合打印的 A4 / A5 页面。</div>
 
 <section class="uploads">
-<label class="upload"><div style="font-size:28px">📷</div><strong>上传身份证正面</strong><small id="frontName">点击选择图片（JPG / PNG）</small><input id="frontFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
-<label class="upload"><div style="font-size:28px">📷</div><strong>上传身份证反面</strong><small id="backName">点击选择图片（JPG / PNG）</small><input id="backFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<label class="upload" id="frontBox"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="7.6" cy="10.4" r="1.8"/><path d="M4.4 16c.5-1.6 1.7-2.4 3.2-2.4s2.7.8 3.2 2.4"/><path d="M13.4 9.4h5.2M13.4 12h5.2M13.4 14.6h3.4"/></svg><strong>上传身份证正面</strong><small id="frontName">点击选择图片（JPG / PNG）</small><input id="frontFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<label class="upload" id="backBox"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="7.6" cy="11.4" r="2.9"/><polygon points="7.6,10.1 7.87,11.353 9.207,11.413 8.161,12.247 8.517,13.537 7.4,12.8 6.283,13.537 6.639,12.247 5.593,11.413 6.93,11.353" fill="currentColor" stroke="none"/><path d="M13.4 9.4h5.2M13.4 12h5.2M13.4 14.6h3.4"/></svg><strong>上传身份证反面</strong><small id="backName">点击选择图片（JPG / PNG）</small><input id="backFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
 </section>
 
 <section class="controls">
@@ -71,8 +73,8 @@ footer{border-top:1px solid #eee;margin-top:20px;padding-top:14px}
     $('status').textContent = '正在读取图片...';
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
-      if (side === 'front') { front = img; $('frontName').textContent = '已选择：' + file.name; }
-      else { back = img; $('backName').textContent = '已选择：' + file.name; }
+      if (side === 'front') { front = img; $('frontName').textContent = '已选择：' + file.name; $('frontBox').classList.add('done'); }
+      else { back = img; $('backName').textContent = '已选择：' + file.name; $('backBox').classList.add('done'); }
       URL.revokeObjectURL(url);
       draw();
       $('status').textContent = (side === 'front' ? '正面' : '反面') + '已载入，预览已更新。';
@@ -160,8 +162,9 @@ footer{border-top:1px solid #eee;margin-top:20px;padding-top:14px}
     draw();
   }
 
-  $('frontFile').addEventListener('change', e => { loadImage(e.target.files[0], 'front'); });
-  $('backFile').addEventListener('change', e => { loadImage(e.target.files[0], 'back'); });
+  // 取完文件后清空 input.value：既释放浏览器对已选文件的引用，也允许再次选择同一个文件
+  $('frontFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; loadImage(f, 'front'); });
+  $('backFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; loadImage(f, 'back'); });
   $('colorBtn').addEventListener('click', () => setMode('color'));
   $('grayBtn').addEventListener('click', () => setMode('gray'));
   $('paper').addEventListener('change', draw);
